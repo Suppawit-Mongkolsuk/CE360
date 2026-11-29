@@ -75,51 +75,69 @@ describe("MyAuction", function () {
     }
   });
   
+  // แปลงเลข enum สถานะใน contract เป็นชื่อ (ลำดับตรงกับ enum AuctionState ใน Auction.sol)
   const AUCTION_STATES = { STARTED: 0, ENDED: 1, CANCELLED: 2 };
+  // ฟังก์ชันหน่วงเวลา (หน่วยวินาที) ใช้รอให้ครบระยะเวลาประมูล
   const delayInSeconds = (ms: number) => new Promise(resolve => setTimeout(resolve, ms  * 1000));
   // ทดสอบการปิดการประมูล
   it("end the auction", async function () {
+    // เชื่อมต่อสัญญากับ Account owner (เพราะ endAuction เรียกได้เฉพาะ owner)
     const ct = await myAuction.connect(owner);
     await delayInSeconds(Product.Duration + 3); // รอให้เวลาผ่านไปตามระยะเวลาที่กำหนดใน Product.Duration
+    // เรียกฟังก์ชัน endAuction() เพื่อจบการประมูล
     const tx = await ct.endAuction();
+    // รอให้ Transaction ลงบล็อกเชนสำเร็จและรับใบเสร็จ
     const receipt = await tx.wait();
+    // ตรวจสอบว่าสถานะ Transaction สำเร็จหรือไม่
     expect(receipt.status).to.equal(1);
+    // ดึงสถานะการประมูลจากสัญญา
     const auctionState = await ct.STATE();
+    // เช็คว่าสถานะเปลี่ยนเป็น ENDED แล้ว
     expect(auctionState).to.equal(AUCTION_STATES.ENDED);
   });
-  
+
   // ทดสอบการยกเลิกการประมูล
   it("should cancel the auction", async function () {
+    // เชื่อมต่อสัญญากับ Account owner (เพราะ cancelAuction เรียกได้เฉพาะ owner)
     const ct = await myAuction.connect(owner);
+    // เรียกฟังก์ชัน cancelAuction() เพื่อยกเลิกการประมูล
     const tx = await ct.cancelAuction();
+    // รอให้ Transaction ลงบล็อกเชนสำเร็จและรับใบเสร็จ
     const receipt = await tx.wait();
+    // ตรวจสอบว่าสถานะ Transaction สำเร็จหรือไม่
     expect(receipt.status).to.equal(1);
+    // ดึงสถานะการประมูลจากสัญญา
     const auctionState = await ct.STATE();
+    // เช็คว่าสถานะเปลี่ยนเป็น CANCELLED แล้ว
     expect(auctionState).to.equal(AUCTION_STATES.CANCELLED);
   });
-  
+
   // ทดสอบการถอนเงินประมูลคืน/ถอนรายได้
-  
+
+  // ทดสอบการถอนเงินหลังจบการประมูล: คนแพ้ได้เงินคืน, owner ได้ยอดของผู้ชนะ
   it("should make a withdrawal after auction ends", async function () {
-    let ct, tx, receipt;
+    let ct, tx, receipt; // ตัวแปรเก็บ contract ที่ connect แล้ว, transaction และใบเสร็จ
+    // ให้ bidder ทุกคน bid ตามยอดใน sampleBidAmountInWei (คนสุดท้าย bid สูงสุด = ผู้ชนะ)
     for (let i = 0; i < sampleBidAmountInWei.length; i++) {
-        ct = await myAuction.connect(bidders[i]); // connect bidder's wallet to the contract
-        tx = await ct.bid({ value: sampleBidAmountInWei[i] });
-        receipt = await tx.wait();
+        ct = await myAuction.connect(bidders[i]); // เชื่อมต่อสัญญากับ Account ผู้เสนอราคาคนที่ i
+        tx = await ct.bid({ value: sampleBidAmountInWei[i] }); // bid พร้อมส่งเงิน
+        receipt = await tx.wait(); // รอให้ Transaction สำเร็จ
     }
 
-    await delayInSeconds(Product.Duration + 3); // Wait for the auction duration to end
-    ct = myAuction.connect(owner); // connect owner's wallet to the contract
-    tx = await ct.endAuction();
-    receipt = await tx.wait();
+    await delayInSeconds(Product.Duration + 3); // รอให้ครบระยะเวลาประมูล
+    ct = myAuction.connect(owner); // เชื่อมต่อสัญญากับ Account owner
+    tx = await ct.endAuction(); // จบการประมูล
+    receipt = await tx.wait(); // รอให้ Transaction สำเร็จ
 
     let i;
+    // คนแพ้ประมูล (ทุกคนยกเว้นคนสุดท้าย) ถอนเงิน -> balance ต้องเพิ่มขึ้นเท่ายอดที่ตัวเอง bid
     for (i = 0; i < sampleBidAmountInWei.length - 1; i++) {
-        ct = await myAuction.connect(bidders[i]); // connect bidder's wallet to the contract
+        ct = await myAuction.connect(bidders[i]); // เชื่อมต่อสัญญากับ Account ผู้เสนอราคาคนที่ i
         await expect(ct.withdraw()).to.changeEtherBalance(ethers, bidders[i], sampleBidAmountInWei[i]);
     }
 
-    ct = myAuction.connect(owner); // connect owner's wallet to the contract
+    // owner ถอนเงิน -> balance ต้องเพิ่มขึ้นเท่ายอดของผู้ชนะ (ยอดสุดท้าย = highestBid)
+    ct = myAuction.connect(owner); // เชื่อมต่อสัญญากับ Account owner
     await expect(ct.withdraw()).to.changeEtherBalance(
         ethers,
         owner,
@@ -127,25 +145,29 @@ describe("MyAuction", function () {
     );
 });
 
+// ทดสอบการถอนเงินหลังยกเลิกการประมูล: ทุกคนได้เงินคืน, owner ถอนไม่ได้
 it("should make a withdrawal after auction is cancelled", async function () {
-    let ct, tx, receipt;
+    let ct, tx, receipt; // ตัวแปรเก็บ contract ที่ connect แล้ว, transaction และใบเสร็จ
+    // ให้ bidder ทุกคน bid ตามยอดใน sampleBidAmountInWei
     for (let i = 0; i < sampleBidAmountInWei.length; i++) {
-        ct = myAuction.connect(bidders[i]); // connect bidder's wallet to the contract
-        tx = await ct.bid({ value: sampleBidAmountInWei[i] });
-        receipt = await tx.wait();
+        ct = myAuction.connect(bidders[i]); // เชื่อมต่อสัญญากับ Account ผู้เสนอราคาคนที่ i
+        tx = await ct.bid({ value: sampleBidAmountInWei[i] }); // bid พร้อมส่งเงิน
+        receipt = await tx.wait(); // รอให้ Transaction สำเร็จ
     }
 
-    ct = myAuction.connect(owner); // connect owner's wallet to the contract
-    tx = await ct.cancelAuction();
-    receipt = await tx.wait();
+    ct = myAuction.connect(owner); // เชื่อมต่อสัญญากับ Account owner
+    tx = await ct.cancelAuction(); // ยกเลิกการประมูล
+    receipt = await tx.wait(); // รอให้ Transaction สำเร็จ
 
     let i;
+    // bidder ทุกคน (รวมคนที่ bid สูงสุด) ถอนเงิน -> balance ต้องเพิ่มขึ้นเท่ายอดที่ตัวเอง bid
     for (i = 0; i < sampleBidAmountInWei.length; i++) {
-        ct = myAuction.connect(bidders[i]); // connect bidder's wallet to the contract
+        ct = myAuction.connect(bidders[i]); // เชื่อมต่อสัญญากับ Account ผู้เสนอราคาคนที่ i
         await expect(ct.withdraw()).to.changeEtherBalance(ethers, bidders[i], sampleBidAmountInWei[i]);
     }
 
-    ct = await myAuction.connect(owner); // connect owner's wallet to the contract
-    await expect(ct.withdraw()).to.be.revertedWith("Owner can only withdraw after auction ended"); // Owner should not be able to withdraw any funds after cancellation
+    ct = await myAuction.connect(owner); // เชื่อมต่อสัญญากับ Account owner
+    // owner ถอนเงินต้องไม่ได้ -> ต้อง revert ด้วยข้อความจาก require ใน withdraw()
+    await expect(ct.withdraw()).to.be.revertedWith("Owner can only withdraw after auction ended");
   });
 });

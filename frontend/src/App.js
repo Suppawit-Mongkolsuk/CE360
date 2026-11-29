@@ -23,7 +23,9 @@ import AccountList from "./components/AccountList";
 import AuctionInfo from "./components/AuctionInfo";
 import MessageBox from "./components/MessageBox";
 
+// URL ของ Hardhat node (WebSocket)
 const WEB3_URL = "ws://127.0.0.1:8545";
+// ชื่อ event ที่ subscribe จาก contract (CancelledEvent/EndedEvent ไม่ตรงกับ contract ที่ใช้ CancelEvent/EndEvent)
 const BID_EVENT = "BidEvent";
 const WITHDRAWN_EVENT = "WithdrawnEvent";
 const CANCELLED_EVENT = "CancelledEvent";
@@ -31,7 +33,9 @@ const CANCELLED_EVENT = "CancelledEvent";
 const ENDED_EVENT = "EndedEvent";
 // const ALL_EVENTS = [BID_EVENT, WITHDRAWN_EVENT, CANCELLED_EVENT, ENDED_EVENT, DESTRUCTED_EVENT];
 
+// component หลักของหน้าประมูล
 const MyAuction = () => {
+  // state ของแอป: ข้อมูลที่ใช้แสดงผลบนหน้าจอ
   const [provider, setProvider] = useState(null);
   const [signer, setSigner] = useState(null);
   const [contract, setContract] = useState(null);
@@ -53,9 +57,12 @@ const MyAuction = () => {
   const [contractBalance, setContractBalance] = useState("");
 
 
+  // แปลงเลข enum สถานะจาก contract เป็นข้อความ
   const AUCTION_STATE = ["STARTED", "ENDED", "CANCELLED", "DESTRUCTED"];
+  // address ของ contract ที่ deploy แล้ว
   const contractAddress = "0x5FbDB2315678afecb367f032d93F642f64180aa3"; // Replace with deployed contract address
 
+  // ตอนเปิดหน้า: สร้าง provider (ใช้ MetaMask ถ้ามี ไม่งั้นต่อ Hardhat node ตรง)
   useEffect(() => {
     let providerInstance;
     if (window.ethereum) {
@@ -72,6 +79,7 @@ const MyAuction = () => {
     setProvider(providerInstance);
   }, []);
 
+  // ปุ่ม Connect Wallet: สร้าง contract, โหลดข้อมูลประมูล/account/balance และ subscribe event
   const connectWallet = async () => {
     if (connected) return;
     try {
@@ -118,6 +126,7 @@ const MyAuction = () => {
     setConnected(true);
   };
 
+  // แปลง error จาก contract (ข้อความใน require) แล้วแสดงบนหน้าจอ
   const handleContractError = async (error) => {
     try {
       const decodedError = await errorDecoder.decode(error);
@@ -136,11 +145,13 @@ const MyAuction = () => {
     }
   };
 
+  // เช็คว่าต่อ Hardhat node ในเครื่องอยู่หรือไม่
   const isLocalProvider = (provider) =>
     provider.websocket &&
     provider.websocket.url &&
     provider.websocket.url.startsWith(WEB3_URL);
 
+  // โหลดรายชื่อ account ทั้งหมดพร้อม balance
   const updateAllAccounts = async () => {
     // Fetch all accounts from the Hardhat network
     const _accounts = await provider.send("eth_accounts", []);
@@ -154,6 +165,7 @@ const MyAuction = () => {
     setAccounts(accountWithBalances);
   };
 
+  // โหลดข้อมูลสินค้าและสถานะการประมูล
   const getAuctionInfo = async (auctionContract) => {
     // const getAuctionInfo = async () => {
     try {
@@ -168,6 +180,7 @@ const MyAuction = () => {
     }
   };
 
+  // เมื่อมีคน bid สำเร็จ: อัปเดตยอดสูงสุด, balance, ประวัติ bid และ event
   const handleBidEvent = async (_bidder, _bidAmount, _timestamp, ...args) => {
     const eventInfo = {
       name: BID_EVENT,
@@ -190,7 +203,9 @@ const MyAuction = () => {
     setEvents((prevEvents) => [eventInfo, ...prevEvents]);
   };
 
+  // แปลง block timestamp (วินาที) เป็นวันเวลาที่อ่านได้
   const getTimestampStr = timestamp => new Date(ethers.toNumber(timestamp) * 1000).toLocaleString();
+  // เมื่อประมูลถูกยกเลิก: เปลี่ยนสถานะเป็น CANCELLED (เปิดให้ถอนเงิน)
   const handleCancelledAuctionEvent = async (_message, _timestamp, ...args) => {
     const eventInfo = {
       name: CANCELLED_EVENT,
@@ -207,6 +222,7 @@ const MyAuction = () => {
     }
   };
 
+  // เมื่อประมูลจบ: เปลี่ยนสถานะเป็น ENDED (เปิดให้ถอนเงิน)
   const handleEndedAuctionEvent = async (_message, _timestamp, ...args) => {
     const eventInfo = {
       name: ENDED_EVENT,
@@ -223,6 +239,7 @@ const MyAuction = () => {
     }
   };
 
+  // เมื่อถอนเงินสำเร็จ: อัปเดต balance และแสดงข้อความ
   const handleWithdrawnEvent = async (
     _withdrawer,
     _amount,
@@ -244,6 +261,7 @@ const MyAuction = () => {
     setEvents((prevEvents) => [eventInfo, ...prevEvents]);
   };
 
+  // ปุ่ม Bid: ตรวจเงื่อนไข แล้วส่ง ETH เฉพาะส่วนต่างจากยอดเดิม (contract บวกสะสมให้)
   const placeBid = async () => {
     // if (!signer) {
     console.log("begin bid");
@@ -290,6 +308,7 @@ const MyAuction = () => {
     }
   };
 
+  // ปุ่ม Cancel: ยกเลิกการประมูล (owner เท่านั้น)
   const cancelAuction = async () => {
     if (!signer) {
       setMessage("Please select account");
@@ -306,6 +325,7 @@ const MyAuction = () => {
     }
   };
 
+  // ปุ่ม End: จบการประมูล (owner เท่านั้น)
   const endAuction = async () => {
     if (!signer) {
       setMessage("Please select account");
@@ -322,6 +342,7 @@ const MyAuction = () => {
     }
   };
 
+  // ปุ่ม Withdraw: ถอนเงิน (contract เป็นคนตัดสินว่าใครถอนได้เท่าไร)
   const withdrawFunds = async () => {
     console.log("withdrawing");
     if (!signer) {
@@ -339,6 +360,7 @@ const MyAuction = () => {
     }
   };
 
+  // เลือก account: เปลี่ยน signer และแสดงยอด bid ของ account นั้น
   const handleAccountSelect = async (idx) => {
     try {
       setSelectedId(idx);
@@ -355,11 +377,13 @@ const MyAuction = () => {
     }
   };
 
+  // แปลง wei เป็น ETH ทศนิยม 6 ตำแหน่ง
   const formatBalance = (balance) => {
     // console.log('balance', balance);
     return Number(ethers.formatEther(balance)).toFixed(6);
   };
 
+  // ส่วนแสดงผลหน้าจอ
   return (
     <Container fluid className="mt-5">
       <Card className="p-4">
